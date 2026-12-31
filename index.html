@@ -101,6 +101,17 @@ textarea{width:100%;height:60vh;font:13px/1.4 monospace;border-radius:10px;paddi
       <div id="fileWarn" class="warn hidden">Страница открыта как файл — телефоны не смогут зайти. Залей её на Netlify.</div>
       <div id="plist"></div>
       <p style="display:flex;gap:8px;flex-wrap:wrap"><button id="bReset">Обнулить очки и табло</button><button id="bClose" class="gold">Играть</button></p>
+      <div id="wifi" style="background:#0e2758;border-radius:12px;padding:12px;margin:10px 0">
+        <b>📶 Сначала подключись к Wi-Fi</b>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px">
+          <div id="qr3" style="background:#fff;padding:6px;border-radius:8px"></div>
+          <div style="font-size:22px">Сеть: <b id="wN">—</b><br>Пароль: <b id="wP">—</b></div>
+        </div>
+        <details style="margin-top:8px"><summary style="font-size:13px;opacity:.7">изменить</summary>
+          <input id="wNi" placeholder="Название сети" style="font-size:16px;padding:8px;margin:6px 0">
+          <input id="wPi" placeholder="Пароль" style="font-size:16px;padding:8px">
+        </details>
+      </div>
       <details><summary>Пульт ведущего (видны ответы)</summary><p>Отсканируй своим телефоном:</p><div id="qr2"></div></details>
     </div>
   </div>
@@ -393,6 +404,11 @@ function hostApp(){
   const beep=()=>tone(880,.35,'square');
   const ding=ok=>ok?(tone(660,.2),setTimeout(()=>tone(990,.3),150)):tone(160,.5,'sawtooth');
 
+  function wifi(){const n=$('wNi').value.trim(),pw=$('wPi').value.trim();ls.set('svoyak-wn',n);ls.set('svoyak-wp',pw);
+    $('wN').textContent=n||'—';$('wP').textContent=pw||'—';$('qr3').innerHTML='';$('qr3').style.display=n?'':'none';
+    const e=x=>x.replace(/([\\;,:"])/g,'\\$1');
+    if(n&&typeof QRCode!=='undefined')new QRCode($('qr3'),{text:'WIFI:T:WPA;S:'+e(n)+';P:'+e(pw)+';;',width:120,height:120})}
+  $('wNi').value=ls.get('svoyak-wn')||'';$('wPi').value=ls.get('svoyak-wp')||'';$('wNi').oninput=$('wPi').oninput=wifi;wifi();
   render(); start(); $('lobby').classList.remove('hidden');
 }
 
