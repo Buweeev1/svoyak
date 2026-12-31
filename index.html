@@ -222,6 +222,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const P=new URLSearchParams(location.search);
 const joinId=P.get('join');
+const PCFG={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
 
 if(joinId) playerApp(); else hostApp();
 
@@ -247,7 +248,7 @@ function hostApp(){
     if(!id){id='svoyak-ny-'+Math.random().toString(36).slice(2,8);sessionStorage.setItem('svoyak-id',id)}
     drawQR(id);
     if(typeof Peer==='undefined'){setSt('нет интернета: связь не загрузилась');return}
-    peer=new Peer(id);
+    peer=new Peer(id,PCFG);
     peer.on('open',()=>setSt('онлайн ●'));
     peer.on('error',e=>{setSt('ошибка: '+e.type);if(e.type==='unavailable-id'||e.type==='network'||e.type==='server-error')setTimeout(()=>{peer.destroy();start()},3000)});
     peer.on('disconnected',()=>{setSt('переподключение…');try{peer.reconnect()}catch(e){}});
@@ -389,21 +390,22 @@ function hostApp(){
 function playerApp(){
   $('player').classList.remove('hidden');
   const isRemote=P.get('role')==='host';
-  let peer,conn,name,st=null,lastPh='';
+  let peer,conn,name,st=null,lastPh='',t0=0;
   $('pName').value=ls.get('svoyak-name')||'';
   if(isRemote){$('pJoin').classList.add('hidden');$('pRemote').classList.remove('hidden');$('rm').textContent='Подключение пульта…';go()}
   $('pGo').onclick=()=>{name=$('pName').value.trim();if(!name){$('pName').focus();return}ls.set('svoyak-name',name);$('pJoin').classList.add('hidden');$('pGame').classList.remove('hidden');go()};
   $('pName').onkeydown=e=>{if(e.key==='Enter')$('pGo').click()};
 
   function go(){
-    peer=new Peer();
+    peer=new Peer(PCFG);
     peer.on('open',connect);
     peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
     peer.on('error',()=>{});
-    setInterval(()=>{if(peer.open&&(!conn||!conn.open))connect()},3000);
+    setInterval(()=>{if(peer.open&&(!conn||(!conn.open&&Date.now()-t0>15000)))connect()},3000);
   }
   function connect(){
     if(conn){try{conn.close()}catch(e){}}
+    t0=Date.now();
     $('pConn').textContent='подключение…';
     conn=peer.connect(joinId,{reliable:true});
     conn.on('open',()=>{$('pConn').textContent='подключено ●';conn.send({t:'hello',name,role:isRemote?'host':'player'})});
