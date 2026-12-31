@@ -134,7 +134,7 @@ textarea{width:100%;height:60vh;font:13px/1.4 monospace;border-radius:10px;paddi
   </div>
 </div>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 {
@@ -222,7 +222,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const P=new URLSearchParams(location.search);
 const joinId=P.get('join');
-const PCFG={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+const rid=()=>Math.random().toString(36).slice(2,10);
 
 if(joinId) playerApp(); else hostApp();
 
@@ -243,19 +244,27 @@ function hostApp(){
   const setSt=t=>{$('status').textContent=t;$('lst').textContent='Статус: '+t};
   if(R().final)phase='fbet';
 
+  let H=null,room='';const vc={},kickedF=new Set();
+  function getConn(f){let c=vc[f];if(!c){c=vc[f]={f,open:true,last:0,send(d){H&&H.connected&&H.publish('svk/'+room+'/c/'+f,JSON.stringify(d))},close(){this.open=false}}}c.open=true;c.last=Date.now();return c}
   function start(){
-    let id=sessionStorage.getItem('svoyak-id');
-    if(!id){id='svoyak-ny-'+Math.random().toString(36).slice(2,8);sessionStorage.setItem('svoyak-id',id)}
-    drawQR(id);
-    if(typeof Peer==='undefined'){setSt('нет интернета: связь не загрузилась');return}
-    peer=new Peer(id,PCFG);
-    peer.on('open',()=>setSt('онлайн ●'));
-    peer.on('error',e=>{setSt('ошибка: '+e.type);if(e.type==='unavailable-id'||e.type==='network'||e.type==='server-error')setTimeout(()=>{peer.destroy();start()},3000)});
-    peer.on('disconnected',()=>{setSt('переподключение…');try{peer.reconnect()}catch(e){}});
-    peer.on('connection',c=>{c.on('data',d=>msg(c,d));c.on('close',()=>{remotes.delete(c);if(c.pname&&conns[c.pname]===c)delete conns[c.pname];render()})});
+    room=sessionStorage.getItem('svoyak-id');
+    if(!room){room='ny'+rid();sessionStorage.setItem('svoyak-id',room)}
+    drawQR(room,0);
+    if(typeof mqtt==='undefined'){setSt('нет интернета: связь не загрузилась');return}
+    let bi=0;
+    const tryB=()=>{
+      let ok=false;
+      const cl=mqtt.connect(BROKERS[bi],{clientId:'h'+rid(),reconnectPeriod:2000,connectTimeout:7000,clean:true});
+      const fail=setTimeout(()=>{if(!ok){try{cl.end(true)}catch(e){}bi=(bi+1)%BROKERS.length;tryB()}},9000);
+      cl.on('connect',()=>{ok=true;clearTimeout(fail);H=cl;setSt('онлайн ●');cl.subscribe('svk/'+room+'/h');drawQR(room,bi)});
+      cl.on('reconnect',()=>{if(ok)setSt('переподключение…')});
+      cl.on('message',(t,m)=>{let x;try{x=JSON.parse(m.toString())}catch(e){return}if(!x||!x.f||kickedF.has(x.f))return;msg(getConn(x.f),x.d)});
+    };
+    tryB();
+    setInterval(()=>{let ch=false;for(const k in vc){const c=vc[k];if(c.open&&Date.now()-c.last>16000){c.open=false;ch=true;remotes.delete(c)}}if(ch)render()},4000);
   }
-  function drawQR(id){
-    const url=base+'?join='+id;
+  function drawQR(id,bi){
+    const url=base+'?join='+id+'&b='+(bi||0);
     $('qr').innerHTML='';$('qr2').innerHTML='';
     if(typeof QRCode==='undefined'){$('qr').textContent='QR не загрузился (нет интернета?)';$('qr').style.color='#000'}
     else{new QRCode($('qr'),{text:url,width:260,height:260});new QRCode($('qr2'),{text:url+'&role=host',width:140,height:140})}
@@ -268,7 +277,8 @@ function hostApp(){
     if(d.t==='hello'){
       if(d.role==='host'){remotes.add(c);push();return}
       const nm=String(d.name||'').trim().slice(0,20)||'Игрок';
-      c.pname=nm; conns[nm]=c; if(!(nm in S.scores))S.scores[nm]=0; save(); render(); push();
+      const isNew=conns[nm]!==c||!(nm in S.scores);
+      c.pname=nm; conns[nm]=c; if(!(nm in S.scores))S.scores[nm]=0; if(isNew){save();render()} push();
     } else if(d.t==='buzz'){
       if(phase==='open'&&n&&!tried.has(n)){buzzer=n;phase='answer';beep();if(isCroc())startTimer(60);render();push()}
     } else if(d.t==='bet'&&phase==='fbet'&&n&&!(n in fin.bets)){
@@ -367,7 +377,7 @@ function hostApp(){
   $('bRound').onclick=()=>{back();S.ri=(S.ri+1)%rounds.length;save();cur=null;
     if(R().final){fin={bets:{},ans:{},judged:{}};phase='fbet'}else phase='board';stopTimer();render();push()};
   $('scores').onclick=e=>{const b=e.target.closest('button[data-n]');if(!b)return;add(b.dataset.n,+b.dataset.d);render();push()};
-  $('plist').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;const n=b.dataset.k;delete S.scores[n];if(conns[n]){try{conns[n].close()}catch(x){}delete conns[n]}save();render()};
+  $('plist').onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;const n=b.dataset.k;delete S.scores[n];if(conns[n]){try{conns[n].send({t:'kick'});kickedF.add(conns[n].f)}catch(x){}delete conns[n]}save();render()};
   $('bLobby').onclick=()=>$('lobby').classList.remove('hidden');
   $('bClose').onclick=()=>$('lobby').classList.add('hidden');
   $('bReset').onclick=()=>{for(const n in S.scores)S.scores[n]=0;S.used={};save();render();push()};
@@ -390,27 +400,26 @@ function hostApp(){
 function playerApp(){
   $('player').classList.remove('hidden');
   const isRemote=P.get('role')==='host';
-  let peer,conn,name,st=null,lastPh='',t0=0;
+  let cl,conn,name,st=null,lastPh='',kicked=false;
   $('pName').value=ls.get('svoyak-name')||'';
   if(isRemote){$('pJoin').classList.add('hidden');$('pRemote').classList.remove('hidden');$('rm').textContent='Подключение пульта…';go()}
   $('pGo').onclick=()=>{name=$('pName').value.trim();if(!name){$('pName').focus();return}ls.set('svoyak-name',name);$('pJoin').classList.add('hidden');$('pGame').classList.remove('hidden');go()};
   $('pName').onkeydown=e=>{if(e.key==='Enter')$('pGo').click()};
 
   function go(){
-    peer=new Peer(PCFG);
-    peer.on('open',connect);
-    peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
-    peer.on('error',()=>{});
-    setInterval(()=>{if(peer.open&&(!conn||(!conn.open&&Date.now()-t0>15000)))connect()},3000);
-  }
-  function connect(){
-    if(conn){try{conn.close()}catch(e){}}
-    t0=Date.now();
     $('pConn').textContent='подключение…';
-    conn=peer.connect(joinId,{reliable:true});
-    conn.on('open',()=>{$('pConn').textContent='подключено ●';conn.send({t:'hello',name,role:isRemote?'host':'player'})});
-    conn.on('data',d=>{if(d.t==='st'){st=d;draw()}else if(d.t==='rm')remote(d)});
-    conn.on('close',()=>{$('pConn').textContent='связь потеряна, переподключаюсь…'});
+    if(typeof mqtt==='undefined'){$('pConn').textContent='нет интернета: связь не загрузилась';return}
+    let fid=sessionStorage.getItem('svoyak-fid');if(!fid){fid=rid();sessionStorage.setItem('svoyak-fid',fid)}
+    const bi=Math.min(+P.get('b')||0,BROKERS.length-1);
+    cl=mqtt.connect(BROKERS[bi],{clientId:'p'+rid(),reconnectPeriod:2000,connectTimeout:10000,clean:true});
+    conn={open:false,send(d){if(cl.connected)cl.publish('svk/'+joinId+'/h',JSON.stringify({f:fid,d}))}};
+    const hello=()=>{if(!kicked)conn.send({t:'hello',name,role:isRemote?'host':'player'})};
+    cl.on('connect',()=>{conn.open=true;$('pConn').textContent='подключено ●';cl.subscribe('svk/'+joinId+'/c/'+fid,()=>hello())});
+    cl.on('close',()=>{conn.open=false;if(!kicked)$('pConn').textContent='связь потеряна, переподключаюсь…'});
+    cl.on('message',(t,m)=>{let d;try{d=JSON.parse(m.toString())}catch(e){return}
+      if(d.t==='kick'){kicked=true;try{cl.end(true)}catch(e){}$('pGame').innerHTML='<h2>Ты выбыл из игры</h2><button class="gold" id="again">Войти заново</button>';$('again').onclick=()=>{sessionStorage.removeItem('svoyak-fid');location.reload()};return}
+      if(d.t==='st'){st=d;draw()}else if(d.t==='rm')remote(d)});
+    setInterval(()=>{if(conn.open)hello()},5000);
   }
   function draw(){
     $('pTop').textContent=st.you+' · '+st.round; $('pScore').textContent=st.score;
