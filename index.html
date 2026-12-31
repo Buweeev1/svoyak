@@ -341,10 +341,10 @@ function hostApp(){
       else{
         text=it[0]; im=imgs(o.img)+vids(o.vid); ans=o.type==='croc'?it[1]+(o.w2?' / '+o.w2:''):it[1]; aim=imgs(o.aimg)+vids(o.avid);
         if(phase==='open'){who='Жмите кнопки!';wc='open'}else if(phase==='answer'){who=(cur.fixed?'Отвечает (вопрос с секретом): ':'Отвечает: ')+buzzer;wc='ans'}
-        ctl=(phase==='q'&&!cur.fixed?btn('open','Открыть кнопки (Пробел)','gold'):'')+(phase==='answer'?btn('ok','Верно ✓','ok')+btn('no','Неверно ✗','no'):'')+(phase!=='reveal'?btn('show','Показать ответ'):'')+btn('timer',o.type==='croc'?'⏱ 60 сек':'⏱ 30 сек','',o.type==='croc'?60:30)+btn('back','К табло (Esc)');
+        ctl=(phase==='q'&&!cur.fixed?btn('open','Открыть кнопки (Пробел)','gold'):'')+(phase==='answer'?btn('ok','Верно ✓','ok')+btn('no','Неверно ✗','no'):'')+(phase!=='reveal'&&!cur.rev?btn('show','Показать ответ'):'')+btn('timer',o.type==='croc'?'⏱ 60 сек':'⏱ 30 сек','',o.type==='croc'?60:30)+btn('back','К табло (Esc)');
       }
     }
-    const rev=phase==='reveal'||phase==='fres';
+    const rev=phase==='reveal'||phase==='fres'||!!(cur&&cur.rev);
     $('qMeta').textContent=meta; $('qText').textContent=text; if($('qImg').dataset.h!==im){$('qImg').innerHTML=im;$('qImg').dataset.h=im}
     $('qAns').textContent=ans; $('qAns').classList.toggle('hidden',!rev||!ans); const ah=rev?aim:'';if($('qAImg').dataset.h!==ah){$('qAImg').innerHTML=ah;$('qAImg').dataset.h=ah}
     $('qWho').textContent=who; $('qWho').className=wc; $('fList').innerHTML=list; $('ctl').innerHTML=ctl;
@@ -360,7 +360,7 @@ function hostApp(){
     open(){buzzer=null;setPhase('open')},
     ok(){stopTimer();add(buzzer,V());ding(true);setPhase('reveal')},
     no(){stopTimer();if(!isCroc())add(buzzer,-V());ding(false);if(cur.fixed){setPhase('reveal');return}tried.add(buzzer);buzzer=null;setPhase(Object.keys(conns).some(n=>!tried.has(n))?'open':'q')},
-    show(){buzzer=null;setPhase('reveal')},
+    show(){if(phase==='answer'){cur.rev=true;render();push();return}buzzer=null;setPhase('reveal')},
     back,
     timer(s){startTimer(+s||30)},
     chooser(n){cur.chooser=n;setPhase((R().themes[cur.ti].q[cur.qi][2]||{}).type==='cat'?'cat':'greed')},
