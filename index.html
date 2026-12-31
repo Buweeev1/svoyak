@@ -408,7 +408,7 @@ function hostApp(){
     $('wN').textContent=n||'—';$('wP').textContent=pw||'—';$('qr3').innerHTML='';$('qr3').style.display=n?'':'none';
     const e=x=>x.replace(/([\\;,:"])/g,'\\$1');
     if(n&&typeof QRCode!=='undefined')new QRCode($('qr3'),{text:'WIFI:T:WPA;S:'+e(n)+';P:'+e(pw)+';;',width:120,height:120})}
-  $('wNi').value=ls.get('svoyak-wn')||'';$('wPi').value=ls.get('svoyak-wp')||'';$('wNi').oninput=$('wPi').oninput=wifi;wifi();
+  $('wNi').value=ls.get('svoyak-wn')||'Tio';$('wPi').value=ls.get('svoyak-wp')||'Fullclip1998';$('wNi').oninput=$('wPi').oninput=wifi;wifi();
   render(); start(); $('lobby').classList.remove('hidden');
 }
 
